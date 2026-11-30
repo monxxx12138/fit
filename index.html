@@ -32,8 +32,8 @@
   h1{font-size:17px;margin:0;font-weight:800;letter-spacing:.3px;color:#0b0f14}
   .sub{font-size:12px;color:var(--dim);margin-top:2px}
   .tabs{display:flex;gap:8px;margin-bottom:14px}
-  .tab{flex:1;text-align:center;padding:10px;border-radius:12px;border:1px solid var(--line);
-    background:var(--card);color:var(--dim);font-size:13.5px;font-weight:650;cursor:pointer}
+  .tab{flex:1;text-align:center;padding:10px 4px;border-radius:12px;border:1px solid var(--line);
+    background:var(--card);color:var(--dim);font-size:13px;font-weight:650;cursor:pointer;white-space:nowrap}
   .tab.on{background:rgba(15,157,99,.10);border-color:rgba(15,157,99,.45);color:var(--green2)}
   .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin-bottom:12px;
     box-shadow:0 1px 2px rgba(16,24,40,.04), 0 8px 24px rgba(16,24,40,.04)}
@@ -113,6 +113,7 @@
   <div class="tabs">
     <div class="tab on" data-tab="log">打卡</div>
     <div class="tab" data-tab="plan">周计划</div>
+    <div class="tab" data-tab="calc">计算</div>
     <div class="tab" data-tab="data">数据</div>
   </div>
 
@@ -535,7 +536,136 @@ function viewPlan() {
   </div>`
 }
 
-/* ══════════ 页面：数据 ══════════ */
+/* ══════════ 页面：计算（BMR / TDEE / 碳蛋脂） ══════════ */
+const CALC_KEY = 'fit:calc:v1'
+const RATIO = { c: 0.45, p: 0.30, f: 0.25 }   // 碳水 : 蛋白 : 脂肪 = 4.5 : 3 : 2.5
+const KC = { c: 4, p: 4, f: 9 }
+
+function calcCfg() {
+  try {
+    const j = JSON.parse(localStorage.getItem(CALC_KEY) || 'null')
+    if (j && j.w) return j
+  } catch { /* 忽略 */ }
+  return { sex: 'm', w: 82, h: 171, age: 26, act: 1.375, mode: 'plus' }
+}
+
+function compute(c) {
+  const base = 10 * c.w + 6.25 * c.h - 5 * c.age
+  const bmr = c.sex === 'm' ? base + 5 : base - 161
+  const tdee = bmr * c.act
+  const target = c.mode === 'minus' ? tdee - 400 : tdee + 250
+  const cKcal = target * RATIO.c
+  const pKcal = target * RATIO.p
+  const fKcal = target * RATIO.f
+  return {
+    bmr, tdee, target,
+    carbs: cKcal / KC.c,
+    protein: pKcal / KC.p,
+    fat: fKcal / KC.f,
+    carbKcal: cKcal, proteinKcal: pKcal, fatKcal: fKcal,
+  }
+}
+
+function viewCalc() {
+  const c = calcCfg()
+  const r = compute(c)
+  const g = (n) => Math.round(n)
+  const perKg = (n) => (n / c.w).toFixed(2)
+
+  // 每餐分配 25% / 40% / 35%
+  const meal = (share) => ({
+    c: Math.round(r.carbs * share),
+    p: Math.round(r.protein * share),
+    f: Math.round(r.fat * share),
+    k: Math.round(r.target * share),
+  })
+  const M = [['早餐', 0.25], ['午餐', 0.40], ['晚餐', 0.35]].map(([n, s]) => ({ n, ...meal(s) }))
+
+  return `
+  <div class="card">
+    <div class="label">填入这几项就算出来</div>
+    <div class="form" style="grid-template-columns:1fr 1fr 1fr;margin-top:0">
+      <select id="cSex" class="mini" style="margin-top:0">
+        <option value="m" ${c.sex === 'm' ? 'selected' : ''}>男</option>
+        <option value="f" ${c.sex === 'f' ? 'selected' : ''}>女</option>
+      </select>
+      <input class="mini" style="margin-top:0" id="cW" type="number" inputmode="decimal" step="0.1" value="${c.w}" placeholder="体重 kg" />
+      <input class="mini" style="margin-top:0" id="cH" type="number" inputmode="numeric" value="${c.h}" placeholder="身高 cm" />
+    </div>
+    <div class="form" style="grid-template-columns:1fr 1.6fr;margin-top:8px">
+      <input class="mini" style="margin-top:0" id="cAge" type="number" inputmode="numeric" value="${c.age}" placeholder="年龄" />
+      <select id="cAct" class="mini" style="margin-top:0">
+        <option value="1.2" ${c.act == 1.2 ? 'selected' : ''}>久坐（几乎不运动）</option>
+        <option value="1.375" ${c.act == 1.375 ? 'selected' : ''}>轻活动（每周 1–3 练）</option>
+        <option value="1.55" ${c.act == 1.55 ? 'selected' : ''}>中等（每周 3–5 练）</option>
+        <option value="1.725" ${c.act == 1.725 ? 'selected' : ''}>高强度（每天练）</option>
+      </select>
+    </div>
+    <div class="quick" style="margin-top:8px">
+      <button id="cPlus" class="${c.mode === 'plus' ? 'on' : ''}" style="${c.mode === 'plus' ? 'border-color:rgba(15,157,99,.45);color:#0a7d4e;background:rgba(15,157,99,.08)' : ''}">维持 +250</button>
+      <button id="cMinus" class="${c.mode === 'minus' ? 'on' : ''}" style="${c.mode === 'minus' ? 'border-color:rgba(15,157,99,.45);color:#0a7d4e;background:rgba(15,157,99,.08)' : ''}">减脂 −400</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="label">计算结果</div>
+    <div class="delta" style="flex-direction:column;gap:6px;font-size:13.5px">
+      <span>基础代谢 BMR　<b>${g(r.bmr)}</b> kcal</span>
+      <span>日常消耗 TDEE　<b>${g(r.tdee)}</b> kcal（BMR × ${c.act}）</span>
+      <span>目标热量　<b style="color:#0a7d4e;font-size:16px">${g(r.target)}</b> kcal ${c.mode === 'minus' ? '（TDEE − 400）' : '（TDEE + 250）'}</span>
+    </div>
+    <div class="note" style="margin-top:12px">
+      按 <b>碳水 : 蛋白 : 脂肪 = 4.5 : 3 : 2.5</b>（即 45% / 30% / 25%）分配：
+    </div>
+    <div class="plan-row head" style="margin-top:10px">
+      <span class="k"></span><span>营养素</span><span class="c">克数</span><span class="c">kcal</span><span class="t">每公斤</span>
+    </div>
+    <div class="plan-row">
+      <span class="k">碳</span><span class="n">碳水 45%</span>
+      <span class="c" style="color:#0a7d4e;font-weight:750">${g(r.carbs)} g</span>
+      <span class="c">${g(r.carbKcal)}</span><span class="t">${perKg(r.carbs)}</span>
+    </div>
+    <div class="plan-row">
+      <span class="k">蛋</span><span class="n">蛋白 30%</span>
+      <span class="c" style="color:#0a7d4e;font-weight:750">${g(r.protein)} g</span>
+      <span class="c">${g(r.proteinKcal)}</span><span class="t">${perKg(r.protein)}</span>
+    </div>
+    <div class="plan-row">
+      <span class="k">脂</span><span class="n">脂肪 25%</span>
+      <span class="c" style="color:#0a7d4e;font-weight:750">${g(r.fat)} g</span>
+      <span class="c">${g(r.fatKcal)}</span><span class="t">${perKg(r.fat)}</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="label">第一周每天怎么分到三餐</div>
+    <div class="plan-row head">
+      <span class="k"></span><span>餐次</span><span class="c">碳水</span><span class="c">蛋白</span><span class="t">脂肪</span>
+    </div>
+    ${M.map((m) => `<div class="plan-row">
+      <span class="k"></span><span class="n">${m.n}</span>
+      <span class="c">${m.c}g</span><span class="c">${m.p}g</span><span class="t">${m.f}g</span>
+    </div>`).join('')}
+    <div class="plan-row" style="border-top:1px solid rgba(17,20,24,.1);margin-top:4px;padding-top:8px">
+      <span class="k"></span><span class="n">合计</span>
+      <span class="c" style="font-weight:750">${g(r.carbs)}g</span>
+      <span class="c" style="font-weight:750">${g(r.protein)}g</span>
+      <span class="t" style="font-weight:750">${g(r.fat)}g</span>
+    </div>
+    <div class="note">分餐比例 早 25% / 午 40% / 晚 35%，可以按自己作息调，总量不变就行。</div>
+  </div>
+
+  <div class="card">
+    <div class="label">和你现在这套计划的区别</div>
+    <div class="note" style="margin-top:0;line-height:1.8">
+      <b>上面这个计算器</b>：TDEE ${c.mode === 'minus' ? '− 400' : '+ 250'} = <b>${g(r.target)} kcal</b>，属于${
+        c.mode === 'minus' ? '减脂区间' : '维持偏上（增肌/恢复期）'
+      }。<br>
+      <b>「周计划」那套</b>：碳水 220g / 蛋白 150g / 脂肪 50g ≈ <b>1930 kcal</b>，是<b>明确的减脂缺口</b>。<br><br>
+      两套数字不一样是正常的：计算器按固定比例配比，周计划按你的「每周降 1% + 未达标扣碳水」规则走。日常执行以<b>周计划</b>为准，计算器用来对照和调整。
+    </div>
+  </div>`
+}
 function viewData() {
   const es = entries()
   if (!es.length) return '<div class="card"><div class="empty">还没有数据</div></div>'
@@ -752,13 +882,41 @@ let tab = 'log'
 function render() {
   if (tab === 'log') $('#view').innerHTML = viewLog()
   else if (tab === 'plan') $('#view').innerHTML = viewPlan()
+  else if (tab === 'calc') $('#view').innerHTML = viewCalc()
   else $('#view').innerHTML = viewData()
   bind()
   const st = streak()
   $('#streakTop').textContent = st ? `· 🔥 ${st} 天` : ''
 }
 
+function bindCalc() {
+  const read = () => ({
+    sex: $('#cSex').value,
+    w: parseFloat($('#cW').value) || 82,
+    h: parseFloat($('#cH').value) || 171,
+    age: parseFloat($('#cAge').value) || 26,
+    act: parseFloat($('#cAct').value) || 1.375,
+    mode: (calcCfg().mode === 'minus' ? 'minus' : 'plus'),
+  })
+  const apply = (patch = {}) => {
+    const c = { ...read(), ...patch }
+    localStorage.setItem(CALC_KEY, JSON.stringify(c))
+    render()
+  }
+  const fields = ['#cSex', '#cW', '#cH', '#cAge', '#cAct']
+  fields.forEach((sel) => {
+    const el = $(sel)
+    if (!el) return
+    el.addEventListener('change', () => apply())
+  })
+  const plus = $('#cPlus')
+  const minus = $('#cMinus')
+  if (plus) plus.onclick = () => apply({ mode: 'plus' })
+  if (minus) minus.onclick = () => apply({ mode: 'minus' })
+}
+
 function bind() {
+  if (tab === 'calc') { bindCalc(); return }
   const save = $('#save')
   if (save) save.onclick = () => {
     const d = $('#d').value || today()
