@@ -138,19 +138,39 @@
 const CFG = {
   startDate: '2026-11-28',
   startWeight: 82.0,
-  carbStart: 220,
   carbStep: 30,
   carbFloor: 100,
-  protein: 150,
-  fat: 50,
   rate: 0.01,
   weeks: 12,
+}
+
+/* 「计划基准」：第一次由计算页算出来的那组数值（蛋白 / 脂肪 / 起始碳水 / 目标热量）。
+   之后整个周计划都用它，不会随体重变化重新计算；只有你点「重设计划基准」才会更新。 */
+const BASE_KEY = 'fit:base:v1'
+function planBase() {
+  try {
+    const b = JSON.parse(localStorage.getItem(BASE_KEY) || 'null')
+    if (b && b.carbs) return b
+  } catch { /* 忽略 */ }
+  const c = calcCfg()
+  const r = compute(c)
+  const b = {
+    bmr: Math.round(r.bmr),
+    target: Math.round(r.target),
+    protein: Math.round(r.protein),
+    fat: Math.round(r.fat),
+    carbs: Math.round(r.carbs),
+    at: new Date().toISOString(),
+    from: { ...c },
+  }
+  try { localStorage.setItem(BASE_KEY, JSON.stringify(b)) } catch { /* 忽略 */ }
+  return b
 }
 const HEIGHT = 171
 const KCAL = { c: 4, p: 4, f: 9 }
 
 const weekTarget = (n) => CFG.startWeight * Math.pow(1 - CFG.rate, n)   // 第 n 周周末目标体重
-const kcalOf = (carbs) => Math.round(carbs * KCAL.c + CFG.protein * KCAL.p + CFG.fat * KCAL.f)
+const kcalOf = (carbs) => { const b = planBase(); return Math.round(carbs * KCAL.c + b.protein * KCAL.p + b.fat * KCAL.f) }
 const GOAL_W = +weekTarget(CFG.weeks).toFixed(1)
 
 /* ══════════ 存储 ══════════ */
@@ -207,7 +227,7 @@ function weekWeight(n) {
 }
 /** 第 n 周该吃多少碳水：从 220 开始，之前每个「未达标」的周各扣 30 */
 function carbsForWeek(n) {
-  let c = CFG.carbStart
+  let c = planBase().carbs
   for (let w = 1; w < n; w++) {
     const { kg } = weekWeight(w)
     if (kg == null) continue
@@ -384,7 +404,7 @@ function viewLog() {
       <span class="chip ${st >= 1 ? 'on' : ''}">连续打卡 ${st} 天</span>
       <span class="chip ${tw >= 5 ? 'on' : ''}">本周 ${tw}/7</span>
       ${notStarted
-        ? `<span class="chip on">计划 ${fmt(CFG.startDate)} 开始 · 还有 ${daysToStart} 天 · 起手碳水 ${CFG.carbStart}g</span>`
+        ? `<span class="chip on">计划 ${fmt(CFG.startDate)} 开始 · 还有 ${daysToStart} 天 · 起手碳水 ${planBase().carbs}g</span>`
         : `<span class="chip on">第 ${wkd} 周 · 碳水 ${carbs}g · ${kcal} kcal</span>`}
     </div>
     ${notStarted ? '' : `<div class="note" style="margin-top:10px">本周目标体重 <b>${tgt.toFixed(1)} kg</b>，
@@ -494,8 +514,8 @@ function viewPlan() {
     <div class="label">${notStarted ? `计划 · ${fmt(CFG.startDate)} 开始（还有 ${daysToStart} 天）` : `本周 · 第 ${wkd} 周`}</div>
     <div class="big"><span class="n">${carbs}</span><span class="u">g 碳水 / 天</span></div>
     <div class="delta" style="margin-top:6px">
-      <span>蛋白 <b>${CFG.protein}g</b></span>
-      <span>脂肪 <b>${CFG.fat}g</b></span>
+      <span>蛋白 <b>${planBase().protein}g</b></span>
+      <span>脂肪 <b>${planBase().fat}g</b></span>
       <span>热量 <b>${kcal}</b></span>
     </div>
     ${dropped > 0 ? `<div class="note" style="margin-top:12px;border-color:rgba(255,107,107,.35)">上周未达标 → 本周碳水已经<b>降到 ${carbs}g</b>（−${dropped}g）。</div>` : ''}
@@ -532,8 +552,8 @@ function viewPlan() {
   <div class="card">
     <div class="label">固定不变的几条</div>
     <div class="note" style="margin-top:0">
-      · 蛋白 <b>${CFG.protein}g 固定</b>，全程不动<br>
-      · 脂肪 <b>${CFG.fat}g</b>，不跟着碳水一起降<br>
+      · 蛋白 <b>${planBase().protein}g 固定</b>，全程不动<br>
+      · 脂肪 <b>${planBase().fat}g 固定</b>，不跟着碳水一起降<br>
       · 碳水 <b>60–70% 放在训练前后</b><br>
       · 碳水降的是<b>总量</b>，不是某一餐全砍
     </div>
@@ -583,6 +603,7 @@ function compute(c) {
 function viewCalc() {
   const c = calcCfg()
   const r = compute(c)
+  const B = planBase()
   const g = (n) => Math.round(n)
 
   return `
@@ -655,7 +676,23 @@ function viewCalc() {
     <div class="note" style="margin-top:10px">
       <b>蛋白 ${g(r.protein)}g、脂肪 ${g(r.fat)}g 是固定的</b>（按初始 82kg / 171cm / 26 岁算出来的）。
       你改体重或年龄时，只有<b>碳水</b>跟着变 —— 热量多出来的部分全给碳水。
-    </div>    <div class="note">热量换算：碳水 / 蛋白 每克 4 kcal，脂肪每克 9 kcal。占比那一列是按你当前输入实时算的，所以会随体重变化。</div>
+    </div>    <div class="note">热量换算：碳水 / 蛋白 每克 4 kcal，脂肪每克 9 kcal。占比那一列是按你当前输入实时算的。</div>
+  </div>
+
+  <div class="card">
+    <div class="label">当前计划基准（周计划用的就是这组）</div>
+    <div class="delta" style="flex-direction:column;gap:6px;font-size:13.5px">
+      <span>每日目标　<b>${B.target}</b> kcal</span>
+      <span>蛋白　<b>${B.protein}g</b>　脂肪　<b>${B.fat}g</b></span>
+      <span>起始碳水　<b>${B.carbs}g</b></span>
+    </div>
+    <div class="note" style="margin-top:10px">
+      这组数值在你<b>第一次打开页面时按上面的输入算好并冻结</b>了 —— 之后不管你体重降到多少、怎么改上面的输入，周计划都不会变。<br>
+      只有点下面这个按钮，才会用当前输入重新生成一套基准。
+    </div>
+    <div class="quick" style="margin-top:10px">
+      <button id="resetBase">用当前输入重设计划基准</button>
+    </div>
   </div>`
 }
 function viewData() {
@@ -890,6 +927,12 @@ function bindCalc() {
       age: parseFloat($('#cAge').value) || 26,
     }
     localStorage.setItem(CALC_KEY, JSON.stringify(c))
+    render()
+  }
+  const rb = $('#resetBase')
+  if (rb) rb.onclick = () => {
+    localStorage.removeItem(BASE_KEY)
+    planBase()
     render()
   }
   ;['#cSex', '#cW', '#cH', '#cAge'].forEach((sel) => {
