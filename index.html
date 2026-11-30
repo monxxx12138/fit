@@ -555,19 +555,28 @@ function calcCfg() {
   return { sex: 'm', w: last ? last.kg : 82, h: 171, age: 26 }
 }
 
+/* 蛋白 / 脂肪固定在「初始档」（82kg / 171cm / 26 岁 / 男）算出来的值，
+   之后改体重、身高、年龄，只有碳水跟着变。 */
+const FIXED_P = 151
+const FIXED_F = 56
+
 /* Mifflin-St Jeor：男 = 10w + 6.25h − 5a + 5；女 = 10w + 6.25h − 5a − 161 */
 function compute(c) {
   const base = 10 * c.w + 6.25 * c.h - 5 * c.age
   const bmr = c.sex === 'm' ? base + 5 : base - 161
   const target = bmr + ADD_KCAL
+  const proteinKcal = FIXED_P * KC.p
+  const fatKcal = FIXED_F * KC.f
+  const carbKcal = Math.max(0, target - proteinKcal - fatKcal)
   return {
     bmr, target,
-    carbs: (target * RATIO.c) / KC.c,
-    protein: (target * RATIO.p) / KC.p,
-    fat: (target * RATIO.f) / KC.f,
-    carbKcal: target * RATIO.c,
-    proteinKcal: target * RATIO.p,
-    fatKcal: target * RATIO.f,
+    carbs: carbKcal / KC.c,
+    protein: FIXED_P,
+    fat: FIXED_F,
+    carbKcal, proteinKcal, fatKcal,
+    pctC: carbKcal / target,
+    pctP: proteinKcal / target,
+    pctF: fatKcal / target,
   }
 }
 
@@ -621,17 +630,20 @@ function viewCalc() {
       <span class="k"></span><span>营养素</span><span class="c">占比</span><span class="c">克数</span><span class="t">kcal</span>
     </div>
     <div class="plan-row">
-      <span class="k">碳</span><span class="n">碳水</span><span class="c">45%</span>
+      <span class="k">碳</span><span class="n">碳水</span>
+      <span class="c">${Math.round(r.pctC * 100)}%</span>
       <span class="c" style="color:#0a7d4e;font-weight:750">${g(r.carbs)} g</span>
       <span class="t">${g(r.carbKcal)}</span>
     </div>
     <div class="plan-row">
-      <span class="k">蛋</span><span class="n">蛋白</span><span class="c">30%</span>
+      <span class="k">蛋</span><span class="n">蛋白 <span style="font-size:10px;color:#6b7380;font-weight:500">固定</span></span>
+      <span class="c">${Math.round(r.pctP * 100)}%</span>
       <span class="c" style="color:#0a7d4e;font-weight:750">${g(r.protein)} g</span>
       <span class="t">${g(r.proteinKcal)}</span>
     </div>
     <div class="plan-row">
-      <span class="k">脂</span><span class="n">脂肪</span><span class="c">25%</span>
+      <span class="k">脂</span><span class="n">脂肪 <span style="font-size:10px;color:#6b7380;font-weight:500">固定</span></span>
+      <span class="c">${Math.round(r.pctF * 100)}%</span>
       <span class="c" style="color:#0a7d4e;font-weight:750">${g(r.fat)} g</span>
       <span class="t">${g(r.fatKcal)}</span>
     </div>
@@ -640,7 +652,10 @@ function viewCalc() {
       <span class="c" style="font-weight:750">—</span>
       <span class="t" style="font-weight:750;color:#0a7d4e">${g(r.target)}</span>
     </div>
-    <div class="note">碳水每克 4 kcal、蛋白每克 4 kcal、脂肪每克 9 kcal，按上面的百分比换算成克数。</div>
+    <div class="note" style="margin-top:10px">
+      <b>蛋白 ${g(r.protein)}g、脂肪 ${g(r.fat)}g 是固定的</b>（按初始 82kg / 171cm / 26 岁算出来的）。
+      你改体重或年龄时，只有<b>碳水</b>跟着变 —— 热量多出来的部分全给碳水。
+    </div>    <div class="note">热量换算：碳水 / 蛋白 每克 4 kcal，脂肪每克 9 kcal。占比那一列是按你当前输入实时算的，所以会随体重变化。</div>
   </div>`
 }
 function viewData() {
